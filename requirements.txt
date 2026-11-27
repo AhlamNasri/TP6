@@ -1,0 +1,11 @@
+torch>=2.2
+numpy
+matplotlib
+transformers>=4.40
+datasets
+accelerate
+sentence-transformers
+requests
+openai
+python-dotenv
+# optionnel : peft (LoRA)

@@ -1,0 +1,6 @@
+.env
+__pycache__/
+sortie_ft/
+*.pt
+
+modele_sentiments_fr/model.safetensors
