@@ -1,10 +1,10 @@
 # Compte rendu – TP 6 : Création de modèles génératifs pour les LLM avec PyTorch
 
-**Module :** CI GI – Intelligence artificielle générative et modèles de langues
+
 **Environnement :** conda `genai` (Python 3.11), PyTorch CPU, Hugging Face, Ollama
 **Dossier :** `tp6_genai/`
 
-> Les passages marqués **[À COMPLÉTER]** correspondent à des résultats absents de la sortie console fournie (à relancer ou à observer vous-même avant le rendu).
+
 
 ---
 
