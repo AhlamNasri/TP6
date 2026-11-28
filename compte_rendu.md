@@ -107,8 +107,9 @@ Pertes observées :
 
 **5.3** À l'équilibre de Nash, G reproduit parfaitement la distribution réelle et D ne peut plus distinguer : D(x) = 1/2 partout. Alors loss_D = −log ½ − log ½ = **2 log 2 ≈ 1,386**. Observé : moyenne de loss_D sur les 500 dernières étapes = **1,147**, un peu en dessous de 1,386 : D garde un léger avantage, l'équilibre n'est pas parfaitement atteint, mais on en est proche.
 
-**5.4** Points par mode : `[23, 31, 41, 23, 32, 31, 31, 22]` → **8 modes sur 8 couverts** : pas de mode collapse avec la configuration de base (Adam, betas = (0.5, 0.999)).
-Relancement avec `lr=5e-3` et sans `betas=(0.5, 0.999)` : **[À COMPLÉTER : nombre de modes couverts, présence ou non d'un mode collapse, figure correspondante]**. (En théorie, un taux d'apprentissage élevé et un momentum par défaut déstabilisent l'entraînement et favorisent l'oscillation ou l'effondrement sur quelques modes.)
+**5.4** Points par mode : `[116, 120, 138, 109, 105, 106, 111, 108]` → **8 modes sur 8 couverts** : pas de mode collapse avec la configuration de base (Adam, betas = (0.5, 0.999)).
+Relancement avec `lr=5e-3` et les betas par défaut d'Adam : `[260, 255, 0, 0, 0, 0, 199, 246]` → **4 modes sur 8 couverts**, avec effondrement sur quatre modes.
+Figures : [gan_2d_base.png](gan_2d_base.png) (réglages d'origine) ; [gan_2d_lr5e-3.png](gan_2d_lr5e-3.png) (`lr=5e-3`).
 
 **5.5** Avec log(1 − D(G(z))), quand D rejette confiamment les faux échantillons en début d'entraînement (D(G(z)) ≈ 0), la fonction est **saturée** : son gradient est quasi nul et G n'apprend presque pas. La perte non saturante −log D(G(z)) donne au contraire un **gradient fort** quand D(G(z)) est proche de 0, tout en ayant le même point fixe.
 
