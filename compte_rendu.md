@@ -87,17 +87,7 @@ La température règle donc le compromis **qualité / diversité** : T basse = f
 
 Réglages du squelette : Z_DIM = 2, G et D à 2 couches cachées de 128 neurones, Adam (lr = 1e-3, betas = (0,5 ; 0,999)), B = 256, 4 000 étapes.
 
-**5.1** Boucle complétée : `loss_D = bce(D(x), 1) + bce(D(faux), 0)` puis `zero_grad / backward / step` sur D ; `loss_G = bce(D(G(z)), 1)` (perte non saturante −log D(G(z))) puis mise à jour de G. Pertes observées :
-
-| Itération | loss_D | loss_G |
-|---|---|---|
-| 0 | 1,368 | 0,712 |
-| 500 | 1,237 | 0,846 |
-| 1000 | 1,293 | 0,846 |
-| 1500 | 1,287 | 0,809 |
-| 2000 | 1,332 | 0,871 |
-| 3000 | 1,358 | 0,844 |
-| 4000 | 1,376 | 0,715 |
+**5.1** Boucle complétée : `loss_D = bce(D(x), 1) + bce(D(faux), 0)` puis `zero_grad / backward / step` sur D ; `loss_G = bce(D(G(z)), 1)` (perte non saturante −log D(G(z))) puis mise à jour de G. Dans `gan_2d_base.png`, `loss_D` remonte après sa baisse initiale et oscille près de la ligne d’équilibre `2 log 2 ≈ 1,386`. `loss_G` reste oscillante, autour de 0,7–1,0 après le début. La figure montre la tendance, pas des valeurs exactes pour chaque checkpoint.
 
 **5.2** `G(z).detach()` coupe le graphe de calcul : lors de la mise à jour de D, les gradients ne doivent **pas** se propager jusqu'à G (seul D est optimisé à cette étape). Cela évite aussi un calcul inutile et une modification involontaire de G.
 
@@ -113,17 +103,17 @@ Relancement avec `lr=5e-3` et sans `betas=(0.5, 0.999)` (valeurs par défaut d'A
 
 **6.1** `alphas_bar = torch.cumprod(1 - betas, dim=0)` ; `q_echantillon(x0, t)` : tirage de `eps = torch.randn_like(x0)` puis `x_t = sqrt(alphas_bar[t]) * x0 + sqrt(1 - alphas_bar[t]) * eps`, renvoie `(x_t, eps)`.
 
-**6.2** **ᾱ_T = 4,04 × 10⁻⁵ ≈ 0**. Statistiques de x_t (figure `diffusion_forward.png`) :
+**6.2** **ᾱ_T = 4,04 × 10⁻⁵ ≈ 0**. Valeurs affichées dans `diffusion_forward.png` :
 
-| t | ᾱ_t | moyenne | variance |
+| t | ᾱ_t (affiché) | moyenne | variance |
 |---|---|---|---|
-| 0 | 0,9999 | −0,00 | 2,00 |
+| 0 | 1,000 | −0,00 | 2,00 |
 | 50 | 0,970 | −0,01 | 1,97 |
-| 200 | 0,656 | 0,01 | 1,68 |
-| 500 | 0,078 | 0,02 | 1,05 |
-| 999 | ≈ 0 | **0,02 ≈ 0** | **1,01 ≈ 1** |
+| 200 | 0,656 | −0,00 | 1,67 |
+| 500 | 0,078 | −0,01 | 1,06 |
+| 999 | 0,000 | 0,01 | 0,98 |
 
-Les données de départ ont une variance ≈ 2 (8 gaussiennes sur un cercle de rayon 2) ; à t = 999 le signal initial a disparu et x_T ≈ N(0, I) : moyenne ≈ 0, variance ≈ 1. C'est le point de départ de la génération (bruit pur).
+À t = 999, le signal initial a presque disparu : le nuage est centré près de 0 avec une variance proche de 1, comme du bruit gaussien.
 
 **6.3** La forme fermée permet d'obtenir x_t **directement** à partir de x₀ pour n'importe quel t, sans simuler les t étapes de bruitage successives. À chaque itération d'entraînement, on peut tirer un t aléatoire et calculer x_t en une seule opération : l'entraînement est efficace (coût O(1) en t au lieu de O(t)).
 
@@ -194,13 +184,7 @@ La perte d'entraînement continue de baisser nettement alors que la perte de tes
 
 **8.4** Suppression de l'embedding positionnel (`x = self.tok(idx)`) : NLL test = **2,104**, perplexité = **8,20** (contre 8,33 avec les positions). La perplexité **ne se dégrade pas** (elle est même un peu meilleure, mais l'écart de 0,016 en NLL est du même ordre que la variabilité d'un entraînement à l'autre : on ne peut pas conclure à un gain). Ce résultat est **surprenant à première vue**, car sans positions l'attention est invariante par permutation des tokens. Explications : (i) le **masque causal** introduit une asymétrie implicite : la position i ne voit que i + 1 tokens, et le caractère `.` placé au début sert de repère ; le modèle peut donc retrouver une information de position (par exemple via la part d'attention répartie sur les tokens précédents) ; (ii) les prénoms sont très courts (≤ 12 caractères), donc la position exacte apporte peu d'information ; (iii) les embeddings positionnels ajoutent 13 × 64 = 832 paramètres qui peuvent surapprendre sur un petit jeu de données.
 
-**8.5** Interprétation de `attention_minigpt.png` (dernière couche, mot « chaimae » précédé de `.` ; lignes = positions qui regardent, colonnes = positions regardées). La première ligne est toujours noire (un seul token visible, le masque causal l'oblige à se regarder lui-même). Lecture de la figure, complétée par les moyennes mesurées sur 300 prénoms de test (poids moyen sur le caractère précédent / sur le début `.`) :
-
-- **Tête 2** : motif de **décalage vers le caractère précédent** sur la diagonale juste sous la principale (`a` → `h`, `a` → `m`), parfois avec un saut de deux positions (`e` → `m`) ; moyenne 0,33 sur le caractère précédent.
-- **Tête 4** : un peu de **caractère précédent** aussi (`i` → `a`) ou deux positions en arrière (`a` → `i`), moyenne 0,30, avec un poids notable sur les premières lettres (`c`, `h`).
-- **Têtes 1 et 3** : poids élevé sur la colonne `.` pour les premières lignes (`c`, `h`, `a`), donc elles regardent le **début du mot** ; la tête 3 a la plus forte attention moyenne sur `.` (0,18) et la tête 1 0,16.
-
-Les spécialisations restent **partielles** dans cette dernière couche (poids moyens sur le caractère précédent entre 0,29 et 0,38, sur le début entre 0,10 et 0,18). La couche 1 est plus nette : ses têtes 1 et 4 donnent en moyenne 0,51 et 0,54 d'attention au **caractère précédent** (têtes « de voisinage »). Ces têtes capturent donc des régularités locales (bigrammes/trigrammes) et la notion de début de mot, ce qui explique que le mini-GPT surpasse le bigramme.
+**8.5** Lecture de `attention_minigpt.png` (dernière couche, mot « chaimae » précédé de `.` ; lignes = positions qui regardent, colonnes = positions regardées). Les poids sont différents selon les têtes : certaines cartes montrent une attention au symbole de début `.` pour les premières lettres ; d’autres concentrent davantage le poids sur une lettre précédente ou proche. Les cases au-dessus de la diagonale restent vides, conformément au masque causal. Cette figure illustre un seul mot ; elle ne suffit pas à établir une spécialisation générale des têtes sur tous les prénoms.
 
 ---
 
