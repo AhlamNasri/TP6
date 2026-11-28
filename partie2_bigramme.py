@@ -15,22 +15,22 @@ for m in train:
     for a, b in zip(seq, seq[1:]):
         N[stoi[a], stoi[b]] += 1
 
-# 2) Probabilités avec lissage de Laplace (+1)
+# 2) probabilités P[i, j] = p(x_t = j | x_{t-1} = i) avec lissage de Laplace (+1)
 P = (N + 1).float()
 P = P / P.sum(1, keepdim=True)   # chaque ligne somme à 1
 
 # 3) Log-vraisemblance négative moyenne
-def nll(mots_eval, proba=None):
-    proba = P if proba is None else proba
+def nll(mots_eval):
     total, n = 0.0, 0
     for m in mots_eval:
         seq = [FIN] + list(m) + [FIN]
         for a, b in zip(seq, seq[1:]):
-            total += -torch.log(proba[stoi[a], stoi[b]]).item()
+            total += -torch.log(P[stoi[a], stoi[b]]).item()
             n += 1
     return total / n
 
-# 4) Échantillonnage autorégressif
+# 4) Échantillonnage autorégressif : partir de '.', tirer le caractère suivant
+#    avec torch.multinomial(P[i], 1) jusqu'à retomber sur '.'
 def generer(n=10):
     res = []
     for _ in range(n):
@@ -44,12 +44,5 @@ def generer(n=10):
         res.append(nom)
     return res
 
-nll_test = nll(test)
-print("NLL test =", nll_test, "| perplexité =", math.exp(nll_test))
-print("Modèle uniforme : NLL =", math.log(V), "| perplexité =", V)   # Q3.2
-
-# Q3.3 : sans lissage (à observer, puis tu peux supprimer ces 3 lignes)
-P_sans = N.float() / N.float().sum(1, keepdim=True)
-print("NLL test sans lissage =", nll(test, P_sans))
-
-print(generer(12))                                                   # Q3.4
+print("NLL test =", nll(test), "| perplexité =", math.exp(nll(test)))
+print(generer(12))

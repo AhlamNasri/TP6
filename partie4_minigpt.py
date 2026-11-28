@@ -1,17 +1,13 @@
-"""Partie 4.B – Mini-GPT au niveau caractère (~104 k paramètres)."""
+"""Partie 4.B – Mini-GPT (Transformer décodeur) au niveau caractère, entraîné sur les prénoms."""
 import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from commun import charger_prenoms, construire_vocabulaire, separer
+from commun import charger_prenoms, construire_vocabulaire, separer, construire_dataset
 
 torch.manual_seed(0)
-T_MAX, D_MODEL, N_TETES, N_BLOCS, DROPOUT = 13, 64, 4, 2, 0.1
-UTILISER_POSITIONS = True            # Q8.4 : mettre False pour supprimer l'embedding positionnel
-ETAPES, BATCH, LR = 3000, 64, 3e-3
+BLOC, D_MODEL, TETES, COUCHES, DROPOUT = 13, 64, 4, 2, 0.2
 
 mots = charger_prenoms()
 stoi, itos = construire_vocabulaire(mots)
@@ -19,19 +15,17 @@ V = len(itos)
 train, test = separer(mots)
 
 
-def encoder(liste):
-    """Séquence [.]+prénom+[.] tronquée, entrées (n, T_MAX), cibles décalées (-100 = padding ignoré)."""
-    X = torch.zeros(len(liste), T_MAX, dtype=torch.long)
-    Y = torch.full((len(liste), T_MAX), -100, dtype=torch.long)
-    for i, m in enumerate(liste):
-        seq = ([0] + [stoi[c] for c in m] + [0])[:T_MAX + 1]
-        X[i, :len(seq) - 1] = torch.tensor(seq[:-1])
-        Y[i, :len(seq) - 1] = torch.tensor(seq[1:])
-    return X, Y
+def sequences(liste):
+    """Entrée = '.' + prénom ; cible = prénom + '.', complétées à BLOC (cible -1 = ignorée)."""
+    X, Y = [], []
+    for m in liste:
+        ids = [0] + [stoi[c] for c in m[:BLOC - 1]] + [0]
+        x, y = ids[:-1], ids[1:]
+        X.append(x + [0] * (BLOC - len(x))); Y.append(y + [-1] * (BLOC - len(y)))
+    return torch.tensor(X), torch.tensor(Y)
 
 
-Xtr, Ytr = encoder(train)
-Xte, Yte = encoder(test)
+Xtr, Ytr = sequences(train); Xte, Yte = sequences(test)
 
 
 class Bloc(nn.Module):
@@ -47,8 +41,8 @@ class Bloc(nn.Module):
         masque = torch.triu(torch.ones(n, n, dtype=torch.bool), diagonal=1)   # True = futur interdit
         h = self.ln1(x)
         a, poids = self.attn(h, h, h, attn_mask=masque, need_weights=True, average_attn_weights=False)
-        x = x + a                                          # résiduelle autour de l'attention
-        x = x + self.ffn(self.ln2(x))                      # résiduelle autour du FFN
+        x = x + a                                     # connexion résiduelle autour de l'attention
+        x = x + self.ffn(self.ln2(x))                 # connexion résiduelle autour du FFN (avec ln2)
         return x, poids
 
 
@@ -56,62 +50,74 @@ class MiniGPT(nn.Module):
     def __init__(self):
         super().__init__()
         self.tok = nn.Embedding(V, D_MODEL)
-        self.pos = nn.Embedding(T_MAX, D_MODEL)
-        self.blocs = nn.ModuleList([Bloc(D_MODEL, N_TETES) for _ in range(N_BLOCS)])
+        self.pos = nn.Embedding(BLOC, D_MODEL)                       # positions apprises (comme GPT-2)
+        self.blocs = nn.ModuleList([Bloc(D_MODEL, TETES) for _ in range(COUCHES)])
         self.ln_f = nn.LayerNorm(D_MODEL)
         self.tete = nn.Linear(D_MODEL, V)
 
     def forward(self, idx):
-        if UTILISER_POSITIONS:
-            x = self.tok(idx) + self.pos(torch.arange(idx.size(1)))
-        else:
-            x = self.tok(idx)
-        tous_poids = []
+        n = idx.size(1)
+        x = self.tok(idx) + self.pos(torch.arange(n))
+        attentions = []
         for b in self.blocs:
-            x, w = b(x)
-            tous_poids.append(w)
-        return self.tete(self.ln_f(x)), tous_poids
+            x, a = b(x); attentions.append(a)
+        return self.tete(self.ln_f(x)), attentions
 
 
 model = MiniGPT()
-nb_param = sum(p.numel() for p in model.parameters())
-print("Paramètres :", nb_param, "| positions :", UTILISER_POSITIONS)
+print("Paramètres du mini-GPT :", sum(p.numel() for p in model.parameters()))
+opt = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=0.1)
+
+
+def perte(X, Y):
+    logits, _ = model(X)
+    return F.cross_entropy(logits.reshape(-1, V), Y.reshape(-1), ignore_index=-1)
+
+
+for it in range(1501):
+    model.train()
+    idx = torch.randint(0, len(Xtr), (64,))
+    loss = perte(Xtr[idx], Ytr[idx])
+    opt.zero_grad(); loss.backward(); opt.step()
+    if it % 300 == 0:
+        model.eval()
+        with torch.no_grad():
+            print(f"it {it:4d} | train = {perte(Xtr, Ytr):.3f} | test = {perte(Xte, Yte):.3f}")
+
+model.eval()
+with torch.no_grad():
+    nll_te = perte(Xte, Yte).item()
+print(f"NLL test mini-GPT = {nll_te:.3f} | perplexité = {math.exp(nll_te):.2f}")
 
 
 @torch.no_grad()
-def perte_sur(X, Y):
-    model.eval()
-    logits, _ = model(X)
-    p = F.cross_entropy(logits.reshape(-1, V), Y.reshape(-1), ignore_index=-100).item()
-    model.train()
-    return p
+def generer(n=12, temperature=1.0, g=torch.Generator().manual_seed(5)):
+    res = []
+    for _ in range(n):
+        idx = torch.zeros(1, 1, dtype=torch.long)
+        while idx.size(1) < BLOC:
+            logits, _ = model(idx)
+            p = F.softmax(logits[0, -1] / temperature, -1)
+            i = torch.multinomial(p, 1, generator=g)
+            if i.item() == 0:
+                break
+            idx = torch.cat([idx, i.view(1, 1)], 1)
+        res.append("".join(itos[i] for i in idx[0, 1:].tolist()))
+    return res
 
 
-opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-2)
-for etape in range(ETAPES + 1):
-    idx = torch.randint(0, len(Xtr), (BATCH,))
-    logits, _ = model(Xtr[idx])
-    perte = F.cross_entropy(logits.reshape(-1, V), Ytr[idx].reshape(-1), ignore_index=-100)
-    opt.zero_grad(); perte.backward(); opt.step()
-    if etape % 250 == 0:                                   # Q8.3 : suivre l'écart train / test
-        print(f"étape {etape:5d} | train = {perte_sur(Xtr[:2000], Ytr[:2000]):.4f} | test = {perte_sur(Xte, Yte):.4f}")
+print("Prénoms générés :", generer())
 
-nll = perte_sur(Xte, Yte)
-print(f"\nMini-GPT : params = {nb_param} | NLL test = {nll:.4f} | perplexité = {math.exp(nll):.2f}")   # Q8.2
-
-# Q8.5 : cartes d'attention sur un mot
-mot = "mohamed"
-x = torch.tensor([[0] + [stoi[c] for c in mot]])
-model.eval()
+# Carte d'attention de la dernière couche pour un prénom
+mot = "chaimae"
+ids = torch.tensor([[0] + [stoi[c] for c in mot]])
 with torch.no_grad():
-    _, poids = model(x)
-etiq = ["."] + list(mot)
-fig, ax = plt.subplots(N_BLOCS, N_TETES, figsize=(14, 7))
-for l in range(N_BLOCS):
-    for h in range(N_TETES):
-        ax[l, h].imshow(poids[l][0, h], cmap="viridis")
-        ax[l, h].set_title(f"bloc {l+1} – tête {h+1}", fontsize=9)
-        ax[l, h].set_xticks(range(len(etiq))); ax[l, h].set_xticklabels(etiq)
-        ax[l, h].set_yticks(range(len(etiq))); ax[l, h].set_yticklabels(etiq)
-plt.tight_layout(); plt.savefig("attention_minigpt.png", dpi=120); plt.close()
-print("Figure : attention_minigpt.png")
+    _, att = model(ids)
+lab = ["."] + list(mot)
+fig, axs = plt.subplots(1, TETES, figsize=(4 * TETES, 4))
+for h in range(TETES):
+    axs[h].imshow(att[-1][0, h], cmap="YlOrBr", vmin=0, vmax=1)
+    axs[h].set_xticks(range(len(lab))); axs[h].set_xticklabels(lab); axs[h].set_yticks(range(len(lab))); axs[h].set_yticklabels(lab)
+    axs[h].set_title(f"Couche {COUCHES}, tête {h + 1}")
+plt.tight_layout(); plt.savefig("attention_minigpt.png", dpi=110)
+print("Figure enregistrée : attention_minigpt.png")

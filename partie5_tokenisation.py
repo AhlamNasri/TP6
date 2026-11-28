@@ -1,7 +1,8 @@
-"""Partie 5.A – Byte-Pair Encoding à la main + comparaison de tokenizers réels."""
+"""Partie 5.A – Tokenisation : BPE codé à la main + tokenizers Hugging Face."""
 from collections import Counter
 
 
+# ------------------------------------------------------------------ 1) BPE à la main
 def paires(corpus):
     """corpus : dict {tuple de symboles: fréquence}. Renvoie un Counter des paires adjacentes."""
     c = Counter()
@@ -9,7 +10,6 @@ def paires(corpus):
         for a, b in zip(mot, mot[1:]):
             c[(a, b)] += freq
     return c
-
 
 def fusionner(corpus, paire):
     """Remplace chaque occurrence de la paire (a, b) par le symbole a+b."""
@@ -25,7 +25,6 @@ def fusionner(corpus, paire):
         nouveau[tuple(res)] = nouveau.get(tuple(res), 0) + freq
     return nouveau
 
-
 def apprendre_bpe(texte, n_fusions):
     corpus = Counter(tuple(m) + ("</w>",) for m in texte.split())
     fusions = []
@@ -38,33 +37,29 @@ def apprendre_bpe(texte, n_fusions):
 
 
 def tokeniser(mot, fusions):
-    """Applique les fusions apprises, dans l'ordre, à un mot nouveau."""
-    corpus = {tuple(mot) + ("</w>",): 1}
-    for f in fusions:
-        corpus = fusionner(corpus, f)
-    return list(next(iter(corpus)))
+    symb = list(mot) + ["</w>"]
+    for paire in fusions:
+        symb = list(fusionner({tuple(symb): 1}, paire))[0]
+    return list(symb)
 
 
-if __name__ == "__main__":
-    texte = "low lower newest widest"
-    fusions, corpus = apprendre_bpe(texte, 10)
-    print("Fusions apprises :")
-    for i, f in enumerate(fusions, 1):
-        print(f"  {i:2d}. {f[0]} + {f[1]}")
-    print("Corpus final :", list(corpus))
-    for mot in ("lowest", "newer", "wider"):                     # Q9.2
-        print(f"{mot:8s} ->", tokeniser(mot, fusions))
+texte = "low low low low low lower lower newest newest newest newest newest newest widest widest widest"
+fusions, corpus = apprendre_bpe(texte, 10)
+print("Corpus final :", list(corpus))
+for m in ["lowest", "newer", "wider"]:
+    print(f"{m:8s} ->", tokeniser(m, fusions))
 
-    # Q9.3 : tokenizers réels (nécessite transformers + connexion internet)
+# ------------------------------------------------------------------ 2) Tokenizers réels (Hugging Face)
+try:
     from transformers import AutoTokenizer
-    phrases = {
-        "FR": "Les modèles de langage génèrent du texte mot après mot.",
-        "EN": "Language models generate text one word after another.",
-        "AR": "نماذج اللغة تولد النص كلمة بعد كلمة.",
-    }
-    print("\nNombre de tokens :")
-    for nom in ("gpt2", "bert-base-multilingual-cased"):
+    phrases = {"fr": "Les modèles de langue génèrent du texte token par token.",
+               "en": "Language models generate text token by token.",
+               "ar": "تولد النماذج اللغوية النص رمزا برمز."}
+    for nom in ["gpt2", "bert-base-multilingual-cased"]:
         tok = AutoTokenizer.from_pretrained(nom)
-        for langue, ph in phrases.items():
-            ids = tok.encode(ph, add_special_tokens=False)
-            print(f"{nom:30s} {langue} : {len(ids):3d} tokens | {len(ph.split())} mots")
+        print(f"\n=== {nom} (|V| = {tok.vocab_size}) ===")
+        for langue, p in phrases.items():
+            ids = tok(p)["input_ids"]
+            print(f"[{langue}] {len(ids):3d} tokens :", tok.convert_ids_to_tokens(ids)[:12], "...")
+except Exception as e:                       # pas d'Internet / transformers absent
+    print("\n(Partie Hugging Face ignorée :", type(e).__name__, ")")
