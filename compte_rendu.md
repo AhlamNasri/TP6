@@ -4,7 +4,7 @@
 **Figures et mesures GAN régénérées dans cette session :** Python 3.13, PyTorch 2.15.0+cpu (CPU). Les autres sections conservent les valeurs du fichier joint.
 **Dossier :** `tp6_genai/` (TODO complétés ; `MultiHeadAttention.forward` renvoie aussi `(sortie, poids d'attention)` comme attendu par le test fourni)
 
-> **Note sur les valeurs.** Les graines aléatoires sont fixées dans les scripts, mais les valeurs peuvent différer légèrement d'une machine à l'autre ; c'est l'ordre de grandeur et la comparaison entre modèles qui comptent. Les valeurs des sections 9.3 et 10.3 sont reprises de votre rapport initial. En 12.3, il reste à compléter l'exemple ironique avec votre phrase, la prédiction et la confiance.
+> **Note sur les valeurs.** Les graines aléatoires sont fixées dans les scripts, mais les valeurs peuvent différer légèrement d'une machine à l'autre ; c'est l'ordre de grandeur et la comparaison entre modèles qui comptent. Les valeurs des sections 9.3 et 10.3 sont reprises de votre rapport initial. En 12.3, l'exemple ironique et sa prédiction sont repris du compte rendu de Safae.
 
 ---
 
@@ -329,7 +329,7 @@ Le gain est net (+ 25 points) malgré le très petit sous-ensemble et une seule 
 
 Commentaire : les phrases clairement positive et négative sont bien classées, avec une confiance de 0,83-0,84 seulement, ce qui reflète l'accuracy modeste (75 %) d'un modèle entraîné sur peu de données. La phrase nuancée est classée négative avec 0,87 : le modèle s'appuie sur « décevante », ce qui est défendable, mais il a plus de mal avec les avis mitigés (« pas mal » est ici légèrement positif). Il est plus confiant sur cette phrase ambiguë que sur la phrase franchement positive, signe d'une confiance mal calibrée.
 
-Phrase ironique de mon choix : **⚠️ À REMPLIR : phrase, prédiction, confiance.** L'ironie (par ex. un éloge apparent qui exprime en réalité une critique) est le cas typiquement difficile : le modèle se fie aux mots de surface et, avec seulement 2 000 exemples et des textes tronqués à 128 tokens, il est probable qu'il se trompe.
+Phrase ironique (exemple repris du compte rendu de Safae) : « Quel chef-d'œuvre, j'ai adoré regarder ma montre pendant deux heures. » Le modèle la prédit **positive** avec une confiance de **0,80** ; c'est une erreur, car le sentiment réel est négatif. Il s'appuie probablement sur « chef-d'œuvre » et « adoré » sans interpréter « regarder ma montre » comme un signe d'ennui.
 
 **12.4** Quand choisir quoi ?
 
